@@ -2,16 +2,27 @@
   "manifest_version": 2,
   "name": "__MSG_extName__",
   "description": "__MSG_extDescription__",
-  "version": "1.4.6",
+  "version": "1.4.23",
   "author": "Christian Eichert",
   "developer": {
-    "name": "Christian Eichert, Jesse Lujack, John Bieling"
+    "name": "Christian Eichert, John Bieling"
   },
   "default_locale": "en-US",
   "browser_specific_settings": {
     "gecko": {
       "id": "iOSNotes@siliconvenice.net",
-      "strict_min_version": "128.0"
+      "strict_min_version": "128.0",
+      "strict_max_version": "154.*"
+    }
+  },
+  "experiment_apis": {
+    "notesHeader": {
+      "schema": "experiments/notesHeader/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "script": "experiments/notesHeader/implementation.js",
+        "paths": [["notesHeader"]]
+      }
     }
   },
   "options_ui": {
@@ -40,6 +51,15 @@
   "background": {
     "page": "background.html"
   },
+  "browser_action": {
+    "allowed_spaces": ["mail"],
+    "default_title": "__MSG_refreshNotes__",
+    "default_label": "__MSG_refreshNotes__",
+    "default_icon": {
+      "16": "images/iOSNotes.png",
+      "32": "images/iOSNotes.png"
+    }
+  },
   "message_display_action": {
     "default_title": "__MSG_editNote__",
     "default_label": "__MSG_editNote__",
@@ -62,6 +82,7 @@
     "menus",
     "notifications",
     "scripting",
-    "storage"
+    "storage",
+    "tabs"
   ]
 }

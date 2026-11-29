@@ -3,10 +3,10 @@
     "iOSNotes@siliconvenice.net": {
       "updates": [
         {
-          "version": "1.4.6",
-          "update_link": "https://github.com/thunderbird-community/ios-imap-notes/releases/download/v1.4.6/thunderbird-ios-imap-notes-1.4.6-header-controls.xpi",
-          "update_hash": "sha256:cea44a427992eaad0745aab393018bb268d4229cdb5533b769d1e7f0649b9d45",
-          "update_info_url": "https://github.com/thunderbird-community/ios-imap-notes/releases/tag/v1.4.6",
+          "version": "1.4.23",
+          "update_link": "https://github.com/thunderbird-community/ios-imap-notes/releases/download/v1.4.23/thunderbird-ios-imap-notes-1.4.23.xpi",
+          "update_hash": "sha256:e688719fb4715ed250693c32db5883d582ea18be1d02df020f80109b9d477c1c",
+          "update_info_url": "https://github.com/thunderbird-community/ios-imap-notes/releases/tag/v1.4.23",
           "applications": {
             "gecko": {
               "strict_min_version": "128.0",

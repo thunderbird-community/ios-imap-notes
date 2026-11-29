@@ -50,49 +50,27 @@ must not be committed to the repository.
 The extension recognizes Apple Notes by their
 `X-Uniform-Type-Identifier: com.apple.mail-note` header.
 
-### Standard and Header Controls editions
+### Thunderbird XPI
 
-Two Thunderbird XPI editions are published from the same source and share the
-same add-on ID. Install only one edition at a time:
-
-| Edition | File | Distribution | Native email actions in note mode |
-| --- | --- | --- | --- |
-| Standard | `thunderbird-ios-imap-notes-<version>.xpi` | GitHub and [Thunderbird Add-ons](https://addons.thunderbird.net/thunderbird/addon/ios-imap-notes/) | Remain visible and enabled |
-| Header Controls | `thunderbird-ios-imap-notes-<version>-header-controls.xpi` | [GitHub Releases](https://github.com/thunderbird-community/ios-imap-notes/releases) | Reply, Forward, Archive, Junk and Star are disabled |
-
-The Standard edition uses only built-in Thunderbird MailExtension APIs. It is
-the edition submitted to addons.thunderbird.net. Its inline editor, Apple Note
-creation, conflict protection, MIME handling, context menus and keyboard
-shortcuts do not require an Experiment API.
-
-The Header Controls edition additionally uses the narrowly scoped
-`notesHeader` Experiment to distinguish notes from ordinary email in
-Thunderbird's native Message Header Toolbar. It adds a **New note** button and
-disables inappropriate email actions while a verified Apple Note is displayed;
-the normal controls are restored immediately for ordinary email.
-
-The Thunderbird Add-ons team is phasing out support for Experiment APIs and
-does not accept new submissions that add Experiment surface to an existing
-add-on. The Header Controls edition is therefore not accepted for distribution
-on addons.thunderbird.net and is offered on GitHub instead. This restriction is
-a store distribution policy; it is not caused by a known defect in the editor,
-Apple synchronization or the `notesHeader` implementation.
-
-Updates stay on their respective distribution channels. The Standard edition
-contains no custom update URL and is updated by Thunderbird through
-addons.thunderbird.net. The Header Controls edition uses Thunderbird's built-in
-extension updater with the HTTPS manifest at
-`updates/header-controls.json`, which points only to Header Controls XPIs on
-this project's GitHub Releases page and verifies the selected XPI with SHA-256.
-There is no custom updater code and no note, message or account data is sent
-during the version check.
+The extension includes a narrowly scoped Experiment API to hide unsuitable
+native message-header actions for Apple Notes. Thunderbird requests full,
+unrestricted access when installing an Experiment. The installed extension has
+no custom update URL; automatic updates depend on Thunderbird Add-ons when
+available. GitHub test releases can also be installed manually.
 
 When an Apple Note is displayed, **Edit note** in the Message Header Toolbar
 enables editing directly inside the Message Body. During editing, the same
-action becomes **Save note**. In the Header Controls edition, the usual email
-actions in that toolbar are disabled for Apple Notes, except **Delete** and
-**More**, and a **New note** button is added. The Standard edition deliberately
-leaves Thunderbird's native email actions unchanged.
+action becomes **Save note**. Reply, Forward, Archive, Junk and Star actions in
+the message header are hidden while an Apple Note is displayed and restored
+when viewing ordinary messages. Header action buttons from other extensions
+are also hidden; the Notes action, Delete and More remain available. The
+**New note** header action creates a note in the current note's folder and
+opens it in a new tab, leaving the current edit untouched.
+
+The **Refresh notes** button in Thunderbird's unified mail toolbar requests an
+immediate update of the displayed IMAP folder. Finish or cancel an open note
+edit before refreshing so that Thunderbird never replaces unsaved editor
+content by changing the displayed message.
 
 Selecting an Apple Note enters edit mode locally. Nothing is written back to
 IMAP until **Save note** is explicitly activated.
@@ -100,10 +78,6 @@ IMAP until **Save note** is explicitly activated.
 Before saving, the extension compares the current message with the revision
 opened in the editor and checks for a newer message with the same Apple Note
 UUID. A concurrent change aborts the save instead of overwriting the other copy.
-
-Only the Header Controls edition requests full, unrestricted Thunderbird access
-during installation. Its Experiment changes the Message Header Toolbar UI and
-does not participate in parsing, editing or saving Apple Notes.
 
 A new Apple Note can be created in the currently selected writable folder by:
 
@@ -122,8 +96,14 @@ By default, the previous message is moved to the Local Folders Trash as a backup
 
 Apple stores attachments in IMAP notes as `multipart/related` messages. The HTML
 contains `application/x-apple-msg-attachment` objects that reference inline MIME
-parts by Content-ID. The Thunderbird extension renders supported images inline
-but keeps attachment-bearing notes read-only. A reviewable compatibility test
+parts by Content-ID. The Thunderbird extension can edit notes containing
+supported inline PNG, JPEG, GIF and WebP images, subject to a 6 MB combined
+image limit. Images can be inserted, replaced, removed, rotated, resized
+independently by width and height, or scaled proportionally by a percentage of
+their current size; GIF transformations are disabled to preserve animation.
+Apple Notes may display image previews at its own size regardless of their pixel
+dimensions. Other attachments and unsupported HTML
+remain read-only. A reviewable compatibility test
 note can be generated without changing a mailbox:
 
 ```sh
@@ -135,6 +115,12 @@ node scripts/create-attachment-note.mjs \
 
 Import the generated `.eml` unchanged into the IMAP Notes folder to test it on
 an Apple device.
+
+The editor's **Insert Markdown** action converts the entered Markdown to
+formatted HTML at the cursor. It does not store a Markdown source or replace the
+whole note. Raw HTML is escaped and Markdown images are shown as text; use the
+image insertion tool for attachments. The bundled Marked parser and its source
+map are distributed under the MIT license in `message-display/vendor/`.
 
 Thunderbird 128 and newer resolves those Content-IDs through its attachment API
 and displays supported image parts in the note body as well as in Thunderbird's
@@ -148,15 +134,11 @@ Requirements: Node.js and `zip`.
 npm test
 npm run check
 npm run build:xpi
-npm run build:xpi:header-controls
 ```
 
-The resulting extensions are written to
-`dist/thunderbird-ios-imap-notes-<version>.xpi` and
-`dist/thunderbird-ios-imap-notes-<version>-header-controls.xpi`. Both XPIs
-intentionally exclude the Electron application and SunEditor. The Standard XPI
-also excludes the Experiment schema and implementation and contains no call to
-`browser.notesHeader`.
+The resulting extension is written to
+`dist/thunderbird-ios-imap-notes-<version>.xpi`. It intentionally excludes the
+Electron application and SunEditor.
 
 ## Desktop editor
 
@@ -217,12 +199,10 @@ release must include the generated `.exe`, `.exe.blockmap` and `latest.yml` file
 
 ## Compatibility
 
-Version 1.4.3 targets Thunderbird 128 and newer. The Standard edition uses only
-built-in MailExtension APIs and has no Experiment-specific maximum version. The
-Header Controls edition is limited to Thunderbird 154 because its native Message
-Header Toolbar integration must be verified for each new Thunderbird major
-version. Older releases remain available for Thunderbird 115 and earlier
-extension behavior.
+Version 1.4.23 targets Thunderbird 128 through 154. The upper limit reflects
+the versions supported by the previous header experiment; newer major versions
+need verification. Older releases remain available for Thunderbird 115 and
+earlier extension behavior.
 
 ## Contributors
 
