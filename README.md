@@ -98,9 +98,9 @@ Apple stores attachments in IMAP notes as `multipart/related` messages. The HTML
 contains `application/x-apple-msg-attachment` objects that reference inline MIME
 parts by Content-ID. The Thunderbird extension can edit notes containing
 supported inline PNG, JPEG, GIF and WebP images, subject to a 6 MB combined
-image limit. Images can be inserted, replaced, removed, rotated, resized
-independently by width and height, or scaled proportionally by a percentage of
-their current size; GIF transformations are disabled to preserve animation.
+image limit. Click an image to open its tools for rotation, width and height,
+or proportional percentage scaling. Press Delete or Backspace to remove the
+selected image. GIF transformations are disabled to preserve animation.
 Apple Notes may display image previews at its own size regardless of their pixel
 dimensions. Other attachments and unsupported HTML
 remain read-only. A reviewable compatibility test
@@ -116,11 +116,23 @@ node scripts/create-attachment-note.mjs \
 Import the generated `.eml` unchanged into the IMAP Notes folder to test it on
 an Apple device.
 
-The editor's **Insert Markdown** action converts the entered Markdown to
+The editor's **MD** action converts the entered Markdown to
 formatted HTML at the cursor. It does not store a Markdown source or replace the
 whole note. Raw HTML is escaped and Markdown images are shown as text; use the
 image insertion tool for attachments. The bundled Marked parser and its source
 map are distributed under the MIT license in `message-display/vendor/`.
+
+The grouped formatting toolbar provides text formatting, paragraph styles,
+colors, lists, alignment, indentation, links, images, tables, horizontal
+rules, HTML source and an expanded editor view. It uses Thunderbird's native
+editable content commands, so the appearance and exact behavior can differ
+from the desktop application's SunEditor toolbar. In HTML source mode images
+are represented as Apple attachment objects rather than embedded data URLs;
+unsupported HTML and unknown image references are rejected before applying.
+The paragraph, font size and alignment selectors reflect the current selection
+when Thunderbird can determine the formatting; selections spanning different
+blocks show no single value. **Expand editor** requests fullscreen or fills
+the message pane when fullscreen is unavailable; Escape restores the view.
 
 Thunderbird 128 and newer resolves those Content-IDs through its attachment API
 and displays supported image parts in the note body as well as in Thunderbird's
@@ -128,9 +140,10 @@ normal attachment list. The original MIME message is not modified.
 
 ### Build and test the XPI
 
-Requirements: Node.js and `zip`.
+Requirements: Node.js, npm and `zip`.
 
 ```sh
+npm ci
 npm test
 npm run check
 npm run build:xpi
@@ -199,7 +212,7 @@ release must include the generated `.exe`, `.exe.blockmap` and `latest.yml` file
 
 ## Compatibility
 
-Version 1.4.23 targets Thunderbird 128 through 154. The upper limit reflects
+Version 1.4.28 targets Thunderbird 128 through 154. The upper limit reflects
 the versions supported by the previous header experiment; newer major versions
 need verification. Older releases remain available for Thunderbird 115 and
 earlier extension behavior.

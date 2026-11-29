@@ -10,6 +10,145 @@
     return browser.i18n.getMessage(key) || fallback;
   }
 
+  function restoreEditorSelection(state) {
+    state.surface.focus();
+    if (state.selection && state.surface.contains(state.selection.commonAncestorContainer)) {
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(state.selection);
+    }
+  }
+
+  function runFormatting(command, value = null) {
+    const state = editorState;
+    if (!state || !state.sourcePanel.hidden || state.shell.dataset.busy === "true") return false;
+    try {
+      selectImage(null);
+      restoreEditorSelection(state);
+      const applied = document.execCommand(command, false, value);
+      const selection = window.getSelection();
+      if (selection.rangeCount && state.surface.contains(selection.anchorNode)) state.selection = selection.getRangeAt(0).cloneRange();
+      state.syncFormatting(selection, state.surface);
+      if (!applied) state.error.textContent = getMessage("formatUnavailable", "This formatting action is unavailable here.");
+      else state.error.textContent = "";
+      return applied;
+    } catch (error) { state.error.textContent = error.message; return false; }
+  }
+
+  function editLink() {
+    const state = editorState;
+    if (!state) return;
+    state.linkPanel.hidden = false;
+    state.linkInput.focus();
+  }
+
+  function insertLink() {
+    const state = editorState;
+    if (!state) return;
+    const url = state.linkInput.value.trim();
+    if (!/^(https?:\/\/|mailto:)/i.test(url)) {
+      state.error.textContent = getMessage("formatLinkInvalid", "Enter an https, http or mailto link.");
+      return;
+    }
+    if (runFormatting("createLink", url)) { state.linkPanel.hidden = true; state.linkInput.value = ""; }
+  }
+
+  function insertTable() {
+    const state = editorState;
+    if (!state) return;
+    state.tablePanel.hidden = false;
+    state.tableRows.focus();
+  }
+
+  function applyTable() {
+    const state = editorState;
+    if (!state) return;
+    const rows = Number(state.tableRows.value);
+    const columns = Number(state.tableColumns.value);
+    if (!Number.isInteger(rows) || !Number.isInteger(columns) || rows < 1 || rows > 20 || columns < 1 || columns > 20) {
+      state.error.textContent = getMessage("formatTableInvalid", "Choose between 1 and 20 rows and columns.");
+      return;
+    }
+    const row = `<tr>${"<td><br></td>".repeat(columns)}</tr>`;
+    if (runFormatting("insertHTML", `<table><tbody>${row.repeat(rows)}</tbody></table><p><br></p>`)) state.tablePanel.hidden = true;
+  }
+
+  function enterSourceView() {
+    const state = editorState;
+    if (!state || !state.sourcePanel.hidden) return;
+    const copy = state.surface.cloneNode(true);
+    state.sourceImages = new Map();
+    for (const image of copy.querySelectorAll("img[data-ios-note-content-id]")) {
+      const id = image.dataset.iosNoteContentId;
+      if (state.sourceImages.has(id)) { state.error.textContent = getMessage("formatSourceInvalid", "The HTML contains unsupported content or image references."); return; }
+      image.classList.remove("ios-notes-image-selected");
+      state.sourceImages.set(id, image.cloneNode(true));
+      const object = document.createElement("object");
+      object.setAttribute("type", "application/x-apple-msg-attachment");
+      object.setAttribute("data", `cid:${id}`);
+      image.replaceWith(object);
+    }
+    selectImage(null);
+    state.sourceInput.value = copy.innerHTML;
+    state.sourcePanel.hidden = false;
+    state.surface.hidden = true;
+    for (const control of state.formatControls) control.disabled = control.id !== "ios-notes-format-source";
+    state.sourceInput.focus();
+  }
+
+  function applySourceView() {
+    const state = editorState;
+    if (!state || state.sourcePanel.hidden) return true;
+    const parsed = new DOMParser().parseFromString(state.sourceInput.value, "text/html");
+    if (parsed.head.children.length) {
+      state.error.textContent = getMessage("formatSourceInvalid", "The HTML contains unsupported content or image references.");
+      return false;
+    }
+    const allowed = new Set("div span p br b strong i em u s strike del blockquote ul ol li table thead tbody tfoot tr td th h1 h2 h3 h4 h5 h6 pre code a font figure figcaption hr object".split(" "));
+    const seen = new Set();
+    for (const element of parsed.body.querySelectorAll("*")) {
+      if (!allowed.has(element.localName)) { state.error.textContent = getMessage("formatSourceInvalid", "The HTML contains unsupported content or image references."); return false; }
+      for (const attr of [...element.attributes]) {
+        const name = attr.name.toLowerCase();
+        if (name.startsWith("on") || ["src", "srcset", "background"].includes(name) ||
+            (name === "style" && /url\s*\(|expression\s*\(|@import/i.test(attr.value)) ||
+            (name === "href" && !/^(https?:|mailto:|#)/i.test(attr.value))) {
+          state.error.textContent = getMessage("formatSourceInvalid", "The HTML contains unsupported content or image references."); return false;
+        }
+      }
+      if (element.localName === "object") {
+        const data = element.getAttribute("data") || "";
+        const id = data.toLowerCase().startsWith("cid:") ? data.slice(4).replace(/^<|>$/g, "").toLowerCase() : "";
+        const image = state.sourceImages.get(id);
+        if (element.getAttribute("type") !== "application/x-apple-msg-attachment" || !image || seen.has(id)) {
+          state.error.textContent = getMessage("formatSourceInvalid", "The HTML contains unsupported content or image references."); return false;
+        }
+        seen.add(id);
+        element.replaceWith(document.importNode(image, true));
+      }
+    }
+    state.surface.replaceChildren(...[...parsed.body.childNodes].map(node => document.importNode(node, true)));
+    state.selection = null;
+    state.sourcePanel.hidden = true;
+    state.surface.hidden = false;
+    for (const control of state.formatControls) control.disabled = false;
+    state.error.textContent = "";
+    state.surface.focus();
+    return true;
+  }
+
+  function toggleFullscreen() {
+    const state = editorState;
+    if (!state) return;
+    if (document.fullscreenElement === state.shell) {
+      document.exitFullscreen().catch(error => { state.error.textContent = error.message; });
+    } else if (state.shell.requestFullscreen) {
+      state.shell.requestFullscreen().catch(() => state.shell.classList.toggle("ios-notes-expanded"));
+    } else {
+      state.shell.classList.toggle("ios-notes-expanded");
+    }
+  }
+
   function insertMarkdown() {
     const state = editorState;
     if (!state || !globalThis.iosNotesMarkdown) return;
@@ -62,17 +201,15 @@
     }
     editorState.shell.dataset.busy = String(isBusy);
     editorState.surface.contentEditable = String(!isBusy);
-    editorState.saveButton.disabled = isBusy;
-    editorState.cancelButton.disabled = isBusy;
     editorState.addImage.disabled = isBusy;
     editorState.markdownButton.disabled = isBusy;
+    for (const control of editorState.formatControls) control.disabled = isBusy || (!editorState.sourcePanel.hidden && control.id !== "ios-notes-format-source");
     editorState.imageWidth.disabled = isBusy || !editorState.selectedImage?.isConnected;
     editorState.imageHeight.disabled = isBusy || !editorState.selectedImage?.isConnected;
     editorState.imageScale.disabled = isBusy || !editorState.selectedImage?.isConnected;
     for (const button of editorState.imageButtons) button.disabled = isBusy || !editorState.selectedImage?.isConnected;
-    editorState.statusLabel.textContent = isBusy
-      ? getMessage("savingNote", "Saving note…")
-      : getMessage("editingNote", "Editing Apple note");
+    editorState.statusLabel.hidden = !isBusy;
+    editorState.statusLabel.textContent = isBusy ? getMessage("savingNote", "Saving note…") : "";
     editorState.error.textContent = error;
   }
 
@@ -96,6 +233,8 @@
     if (!editorState || editorState.shell.dataset.busy === "true" || editorState.imageOperation) {
       return;
     }
+
+    if (!applySourceView()) return;
 
     const copy = editorState.surface.cloneNode(true);
     const imageIds = new Set();
@@ -133,17 +272,49 @@
     image?.classList.add("ios-notes-image-selected");
     for (const button of editorState.imageButtons) button.disabled = !image;
     const state = editorState;
+    state.imagePanel.hidden = !image;
     state.imageWidth.disabled = !image;
     state.imageHeight.disabled = !image;
     state.imageScale.disabled = !image;
     state.imageWidth.value = image?.naturalWidth || "";
     state.imageHeight.value = image?.naturalHeight || "";
+    if (image) positionImagePanel(state, image);
     if (image && !image.complete) image.addEventListener("load", () => {
       if (editorState === state && state.selectedImage === image) {
         state.imageWidth.value = image.naturalWidth;
         state.imageHeight.value = image.naturalHeight;
       }
     }, { once: true });
+  }
+
+  function positionImagePanel(state, image) {
+    const rect = image.getBoundingClientRect();
+    const panel = state.imagePanel;
+    const margin = 8;
+    const panelWidth = panel.offsetWidth;
+    const panelHeight = panel.offsetHeight;
+    const left = Math.max(margin, Math.min(rect.left, window.innerWidth - panelWidth - margin));
+    const below = rect.bottom + margin;
+    const top = below + panelHeight <= window.innerHeight - margin
+      ? below : Math.max(margin, rect.top - panelHeight - margin);
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
+  }
+
+  function removeSelectedImage() {
+    const state = editorState;
+    const image = state?.selectedImage;
+    if (!image?.isConnected || state.imageOperation || state.shell.dataset.busy === "true") return;
+    const range = document.createRange();
+    range.setStartBefore(image);
+    range.collapse(true);
+    state.imageEdits.delete(image.dataset.iosNoteContentId);
+    image.remove();
+    selectImage(null);
+    state.surface.focus();
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
   }
 
   function readImage(file) {
@@ -168,10 +339,9 @@
     return image;
   }
 
-  async function chooseImage(replace) {
+  async function chooseImage() {
     if (!editorState) return;
     const state = editorState;
-    const selected = state.selectedImage;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/png,image/jpeg,image/gif,image/webp";
@@ -183,25 +353,21 @@
         if (editorState !== state) return;
         const randomId = [...crypto.getRandomValues(new Uint8Array(16))]
           .map(byte => byte.toString(16).padStart(2, "0")).join("");
-        const id = replace && selected?.isConnected ? selected.dataset.iosNoteContentId : `${randomId}@mobilenotes.apple.com`;
+        const id = `${randomId}@mobilenotes.apple.com`;
         const image = makeImage(id, dataUrl, file.name);
-        if (replace && selected?.isConnected) {
-          selected.replaceWith(image);
+        state.surface.focus();
+        const selection = window.getSelection();
+        if (state.selection && state.surface.contains(state.selection.commonAncestorContainer)) {
+          selection.removeAllRanges();
+          selection.addRange(state.selection);
+          state.selection.deleteContents();
+          state.selection.insertNode(image);
+          state.selection.setStartAfter(image);
+          state.selection.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(state.selection);
         } else {
-          state.surface.focus();
-          const selection = window.getSelection();
-          if (state.selection && state.surface.contains(state.selection.commonAncestorContainer)) {
-            selection.removeAllRanges();
-            selection.addRange(state.selection);
-            state.selection.deleteContents();
-            state.selection.insertNode(image);
-            state.selection.setStartAfter(image);
-            state.selection.collapse(true);
-            selection.removeAllRanges();
-            selection.addRange(state.selection);
-          } else {
-            state.surface.append(image);
-          }
+          state.surface.append(image);
         }
         state.imageEdits.set(id, { contentId: id, dataUrl, filename: file.name });
         selectImage(image);
@@ -217,7 +383,7 @@
     if (!image || state.imageOperation) return;
     state.imageOperation = true;
     try {
-      if (image.src.startsWith("data:image/gif")) throw new Error(getMessage("imageGifTransform", "GIF images cannot be changed without losing animation. Replace the image first."));
+      if (image.src.startsWith("data:image/gif")) throw new Error(getMessage("imageGifTransform", "GIF images cannot be changed without losing animation. Remove it and insert a different image."));
       await image.decode();
       if (editorState !== state || state.selectedImage !== image || !image.isConnected) return;
       if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 40000000) throw new Error(getMessage("imageTooLarge", "The image dimensions are too large."));
@@ -339,28 +505,15 @@
     shell.id = "ios-imap-notes-editor-shell";
     shell.dataset.busy = "false";
 
-    const status = document.createElement("div");
-    status.id = "ios-imap-notes-editor-status";
-    status.contentEditable = "false";
-
     const statusLabel = document.createElement("span");
     statusLabel.id = "ios-imap-notes-editor-status-label";
-    statusLabel.textContent = getMessage("editingNote", "Editing Apple note");
+    statusLabel.hidden = true;
+    statusLabel.setAttribute("role", "status");
 
     const error = document.createElement("span");
     error.id = "ios-imap-notes-editor-error";
+    error.setAttribute("role", "alert");
 
-    const cancelButton = createButton(getMessage("cancel", "Cancel"), cancel);
-    const saveButton = createButton(getMessage("Save", "Save"), save);
-
-    const addImage = createButton(getMessage("imageAdd", "Insert image"), () => chooseImage(false));
-    const markdownButton = createButton(getMessage("markdownOpen", "Insert Markdown"), () => {
-      if (!editorState) return;
-      editorState.markdownPanel.hidden = false;
-      editorState.markdownInput.focus();
-    });
-    markdownButton.id = "ios-notes-markdown-open";
-    const replaceImage = createButton(getMessage("imageReplace", "Replace image"), () => chooseImage(true));
     const rotate = createButton(getMessage("imageRotate", "Rotate"), () => transformImage("rotate"));
     const resize = createButton(getMessage("imageResize", "Resize image"), () => transformImage("resize"));
     const stretch = createButton(getMessage("imageScale", "Scale"), () => transformImage("scale"));
@@ -394,23 +547,94 @@
     const heightLabel = document.createElement("label");
     heightLabel.htmlFor = imageHeight.id;
     heightLabel.textContent = getMessage("imageHeight", "Height (px)");
-    const removeImage = createButton(getMessage("imageRemove", "Remove image"), () => {
-      const image = editorState?.selectedImage;
-      if (!image) return;
-      editorState.imageEdits.delete(image.dataset.iosNoteContentId);
-      image.remove();
-      selectImage(null);
-    });
-    addImage.id = "ios-notes-image-add";
-    replaceImage.id = "ios-notes-image-replace";
     rotate.id = "ios-notes-image-rotate";
     resize.id = "ios-notes-image-resize";
     stretch.id = "ios-notes-image-scale-button";
-    removeImage.id = "ios-notes-image-remove";
-    const imageButtons = [replaceImage, rotate, resize, stretch, removeImage];
+    const imageButtons = [rotate, resize, stretch];
     imageButtons.forEach(button => { button.disabled = true; });
 
-    status.append(statusLabel, error, markdownButton, addImage, replaceImage, rotate, widthLabel, imageWidth, heightLabel, imageHeight, resize, scaleLabel, imageScale, stretch, removeImage, cancelButton, saveButton);
+    const { toolbar: formatToolbar, controls: formatControls, sync: syncFormatting } = globalThis.iosNotesFormatToolbar.create(document, getMessage, runFormatting, {
+      markdown: () => {
+        if (!editorState || !editorState.sourcePanel.hidden) return;
+        editorState.markdownPanel.hidden = false;
+        editorState.markdownInput.focus();
+      },
+      link: editLink,
+      image: chooseImage,
+      table: insertTable,
+      source: () => { if (editorState?.sourcePanel.hidden) enterSourceView(); else applySourceView(); },
+      fullscreen: toggleFullscreen,
+    });
+    formatToolbar.append(statusLabel, error);
+    const addImage = formatToolbar.querySelector("#ios-notes-format-image");
+    const markdownButton = formatToolbar.querySelector("#ios-notes-format-markdown");
+
+    function panel(id) {
+      const element = document.createElement("div");
+      element.id = id;
+      element.className = "ios-notes-editor-panel";
+      element.hidden = true;
+      return element;
+    }
+    const linkPanel = panel("ios-notes-link-panel");
+    const linkInput = document.createElement("input");
+    linkInput.id = "ios-notes-link-url";
+    linkInput.type = "url";
+    linkInput.placeholder = "https://";
+    linkInput.setAttribute("aria-label", getMessage("formatLinkUrl", "Link URL"));
+    const linkSubmit = createButton(getMessage("formatLinkInsert", "Insert link"), insertLink);
+    linkSubmit.id = "ios-notes-link-submit";
+    const linkCancel = createButton(getMessage("cancel", "Cancel"), () => { linkPanel.hidden = true; restoreEditorSelection(editorState); });
+    linkCancel.id = "ios-notes-link-cancel";
+    linkPanel.append(linkInput, linkSubmit, linkCancel);
+
+    const tablePanel = panel("ios-notes-table-panel");
+    const tableRows = document.createElement("input");
+    const tableColumns = document.createElement("input");
+    tableRows.id = "ios-notes-table-rows";
+    tableColumns.id = "ios-notes-table-columns";
+    for (const input of [tableRows, tableColumns]) { input.type = "number"; input.min = "1"; input.max = "20"; input.value = "2"; }
+    const rowsLabel = document.createElement("label");
+    rowsLabel.htmlFor = tableRows.id;
+    rowsLabel.textContent = getMessage("formatRows", "Rows");
+    const columnsLabel = document.createElement("label");
+    columnsLabel.htmlFor = tableColumns.id;
+    columnsLabel.textContent = getMessage("formatColumns", "Columns");
+    const tableSubmit = createButton(getMessage("formatTableInsert", "Insert table"), applyTable);
+    tableSubmit.id = "ios-notes-table-submit";
+    const tableCancel = createButton(getMessage("cancel", "Cancel"), () => { tablePanel.hidden = true; restoreEditorSelection(editorState); });
+    tableCancel.id = "ios-notes-table-cancel";
+    tablePanel.append(rowsLabel, tableRows, columnsLabel, tableColumns, tableSubmit, tableCancel);
+
+    const sourcePanel = panel("ios-notes-source-panel");
+    const sourceInput = document.createElement("textarea");
+    sourceInput.id = "ios-notes-source-input";
+    sourceInput.setAttribute("aria-label", getMessage("formatSource", "HTML source"));
+    const sourceApply = createButton(getMessage("formatSourceApply", "Apply HTML"), applySourceView);
+    sourceApply.id = "ios-notes-source-apply";
+    const sourceCancel = createButton(getMessage("cancel", "Cancel"), () => {
+      sourcePanel.hidden = true;
+      surface.hidden = false;
+      for (const control of formatControls) control.disabled = false;
+      error.textContent = "";
+      surface.focus();
+    });
+    sourceCancel.id = "ios-notes-source-cancel";
+    sourcePanel.append(sourceInput, sourceApply, sourceCancel);
+
+    const imagePanel = document.createElement("div");
+    imagePanel.id = "ios-notes-image-panel";
+    imagePanel.hidden = true;
+    imagePanel.setAttribute("role", "dialog");
+    imagePanel.setAttribute("aria-label", getMessage("imageTools", "Image tools"));
+    const imagePanelTitle = document.createElement("strong");
+    imagePanelTitle.textContent = getMessage("imageTools", "Image tools");
+    const imagePanelClose = createButton(getMessage("Close", "Close"), () => {
+      selectImage(null);
+      surface.focus();
+    });
+    imagePanelClose.id = "ios-notes-image-panel-close";
+    imagePanel.append(imagePanelTitle, imagePanelClose, rotate, widthLabel, imageWidth, heightLabel, imageHeight, resize, scaleLabel, imageScale, stretch);
 
     const markdownPanel = document.createElement("div");
     markdownPanel.id = "ios-notes-markdown-panel";
@@ -431,7 +655,7 @@
     surface.spellcheck = true;
     surface.append(...(imageContent || displayedNodes));
 
-    shell.append(status, markdownPanel, surface);
+    shell.append(formatToolbar, linkPanel, tablePanel, markdownPanel, sourcePanel, surface, imagePanel);
     host.append(shell);
 
     editorState = {
@@ -442,16 +666,24 @@
       statusLabel,
       error,
       surface,
-      cancelButton,
-      saveButton,
       imageButtons,
       addImage,
+      formatControls,
+      syncFormatting,
+      linkPanel,
+      linkInput,
+      tablePanel,
+      tableRows,
+      tableColumns,
+      sourcePanel,
+      sourceInput,
       markdownButton,
       markdownPanel,
       markdownInput,
       imageWidth,
       imageHeight,
       imageScale,
+      imagePanel,
       selectedImage: null,
       imageEdits: new Map(),
       selection: null,
@@ -460,6 +692,7 @@
     surface.addEventListener("click", event => {
       const image = event.target.closest?.("img[data-ios-note-content-id]");
       selectImage(image && surface.contains(image) ? image : null);
+      if (image) surface.focus();
     });
 
     surface.focus();
@@ -487,12 +720,43 @@
     if (!editorState) {
       return;
     }
-    if (event.key === "Escape") {
+    const target = event.target;
+    const inSurface = target === editorState.surface || editorState.surface.contains(target);
+    const inPanel = editorState.imagePanel.contains(target);
+    const isInput = /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || "");
+    if ((event.key === "Delete" || event.key === "Backspace") && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        editorState.selectedImage?.isConnected && (inSurface || (inPanel && !isInput))) {
+      event.preventDefault();
+      removeSelectedImage();
+    } else if (event.key === "Escape" && (document.fullscreenElement === editorState.shell || editorState.shell.classList.contains("ios-notes-expanded"))) {
+      event.preventDefault();
+      if (document.fullscreenElement === editorState.shell) document.exitFullscreen().catch(() => {});
+      else editorState.shell.classList.remove("ios-notes-expanded");
+    } else if (event.key === "Escape" && !editorState.sourcePanel.hidden) {
+      event.preventDefault();
+      document.getElementById("ios-notes-source-cancel").click();
+    } else if (event.key === "Escape" && !editorState.linkPanel.hidden) {
+      event.preventDefault();
+      document.getElementById("ios-notes-link-cancel").click();
+    } else if (event.key === "Escape" && !editorState.tablePanel.hidden) {
+      event.preventDefault();
+      document.getElementById("ios-notes-table-cancel").click();
+    } else if (event.key === "Escape" && !editorState.imagePanel.hidden) {
+      event.preventDefault();
+      selectImage(null);
+      editorState.surface.focus();
+    } else if (event.key === "Escape" && !editorState.markdownPanel.hidden) {
+      event.preventDefault();
+      editorState.markdownPanel.hidden = true;
+      editorState.surface.focus();
+    } else if (event.key === "Escape") {
       event.preventDefault();
       cancel();
     } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
       save();
+    } else if (inSurface && editorState.selectedImage && (event.key.startsWith("Arrow") || (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey))) {
+      selectImage(null);
     }
   });
 
@@ -501,7 +765,18 @@
     const selection = window.getSelection();
     if (selection.rangeCount && editorState.surface.contains(selection.anchorNode)) {
       editorState.selection = selection.getRangeAt(0).cloneRange();
+      editorState.syncFormatting(selection, editorState.surface);
     }
+  });
+
+  document.addEventListener("scroll", () => {
+    const state = editorState;
+    if (state?.selectedImage?.isConnected && !state.imagePanel.hidden) positionImagePanel(state, state.selectedImage);
+  }, true);
+
+  window.addEventListener("resize", () => {
+    const state = editorState;
+    if (state?.selectedImage?.isConnected && !state.imagePanel.hidden) positionImagePanel(state, state.selectedImage);
   });
 
   browser.runtime.sendMessage({ command: "notes:display-ready" });

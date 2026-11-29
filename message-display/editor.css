@@ -24,31 +24,129 @@ body.ios-imap-notes-editing {
   box-sizing: border-box;
 }
 
-#ios-imap-notes-editor-status {
+#ios-notes-format-toolbar {
   position: sticky;
   top: 0;
   z-index: 2147483647;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: .3rem;
   padding: 0.4rem 0.65rem;
   border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  background: color-mix(in srgb, Canvas 94%, AccentColor 6%);
+  background: Canvas;
   color: CanvasText;
   font: menu;
 }
 
-#ios-imap-notes-editor-status-label {
-  flex: 1;
+.ios-notes-format-group {
+  display: inline-flex;
+  align-items: center;
+  gap: .15rem;
+  padding: .2rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: .35rem;
 }
 
-#ios-imap-notes-editor-status button {
+.ios-notes-format-group button, .ios-notes-format-group select {
+  min-height: 2rem;
   font: inherit;
 }
 
+.ios-notes-format-group button.ios-notes-format-square {
+  box-sizing: border-box;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#ios-notes-format-bold { font-weight: bold; }
+#ios-notes-format-italic { font-style: italic; }
+#ios-notes-format-underline { text-decoration: underline; }
+
+.ios-notes-format-color {
+  display: inline-flex;
+  align-items: center;
+  gap: .15rem;
+  font-weight: bold;
+}
+
+.ios-notes-format-color input {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+}
+
+.ios-notes-editor-panel:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  padding: .75rem;
+  background: Canvas;
+  color: CanvasText;
+  font: menu;
+}
+
+#ios-notes-link-url { flex: 1; min-width: 12rem; }
+#ios-notes-table-rows, #ios-notes-table-columns { width: 4rem; }
+#ios-notes-source-input { flex: 1 0 100%; min-height: 12rem; font: 1em monospace; }
+
+#ios-imap-notes-editor-shell.ios-notes-expanded,
+#ios-imap-notes-editor-shell:fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  overflow: auto;
+  background: Canvas;
+  color: CanvasText;
+}
+
 #ios-notes-image-width, #ios-notes-image-height, #ios-notes-image-scale {
-  width: 7em;
+  width: 6em;
+  font: inherit;
+}
+
+#ios-notes-image-panel:not([hidden]) {
+  position: fixed;
+  z-index: 2147483647;
+  display: grid;
+  grid-template-columns: auto minmax(5em, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  box-sizing: border-box;
+  max-width: calc(100vw - 1rem);
+  padding: .75rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: .5rem;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 .4rem 1.2rem rgb(0 0 0 / 25%);
+  font: menu;
+}
+
+#ios-notes-image-panel > strong {
+  grid-column: 1 / 3;
+}
+
+#ios-notes-image-panel > label {
+  grid-column: 1;
+}
+
+#ios-notes-image-panel > input {
+  grid-column: 2 / 4;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+#ios-notes-image-rotate, #ios-notes-image-resize, #ios-notes-image-scale-button {
+  grid-column: 1 / -1;
+}
+
+#ios-notes-image-panel button {
   font: inherit;
 }
 
